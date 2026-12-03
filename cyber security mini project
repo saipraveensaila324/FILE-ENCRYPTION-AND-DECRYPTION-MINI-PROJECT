@@ -1,0 +1,160 @@
+
+import os
+from pathlib import Path
+from getpass import getpass
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+
+# Project settings
+MAGIC = b"SECURE01"
+SALT_SIZE = 16
+NONCE_SIZE = 12
+
+
+# Generate a secure encryption key from password
+def generate_key(password, salt):
+    kdf = Scrypt(
+        salt=salt,
+        length=32,
+        n=2**14,
+        r=8,
+        p=1
+    )
+
+    return kdf.derive(password.encode())
+
+
+# Encrypt the selected file
+def encrypt_file():
+
+    file_path = Path(input("Enter file path to encrypt: ").strip().strip('"'))
+
+    if not file_path.is_file():
+        print("File not found!")
+        return
+
+    password = getpass("Create encryption password: ")
+
+    if not password:
+        print("Password cannot be empty!")
+        return
+
+    data = file_path.read_bytes()
+
+    # Generate random salt and nonce
+    salt = os.urandom(SALT_SIZE)
+    nonce = os.urandom(NONCE_SIZE)
+
+    # Generate AES-256 key
+    key = generate_key(password, salt)
+
+    # Encrypt file using AES-GCM
+    aes = AESGCM(key)
+    encrypted_data = aes.encrypt(nonce, data, None)
+
+    # Save encrypted file
+    output_path = Path(str(file_path) + ".enc")
+
+    if output_path.exists():
+        print("Encrypted output already exists!")
+        return
+
+    output_path.write_bytes(
+        MAGIC + salt + nonce + encrypted_data
+    )
+
+    print("\nFile encrypted successfully!")
+    print("Encrypted file:", output_path)
+
+
+# Decrypt the encrypted file
+def decrypt_file():
+
+    file_path = Path(input("Enter encrypted file path: ").strip().strip('"'))
+
+    if not file_path.is_file():
+        print("File not found!")
+        return
+
+    encrypted_data = file_path.read_bytes()
+
+    # Check file format
+    header_size = len(MAGIC) + SALT_SIZE + NONCE_SIZE
+
+    if len(encrypted_data) <= header_size:
+        print("Invalid encrypted file!")
+        return
+
+    if not encrypted_data.startswith(MAGIC):
+        print("This is not a valid project encrypted file!")
+        return
+
+    # Extract salt, nonce and ciphertext
+    salt_start = len(MAGIC)
+    nonce_start = salt_start + SALT_SIZE
+    data_start = nonce_start + NONCE_SIZE
+
+    salt = encrypted_data[salt_start:nonce_start]
+    nonce = encrypted_data[nonce_start:data_start]
+    ciphertext = encrypted_data[data_start:]
+
+    password = getpass("Enter decryption password: ")
+
+    try:
+        key = generate_key(password, salt)
+
+        aes = AESGCM(key)
+
+        # Decrypt file
+        original_data = aes.decrypt(nonce, ciphertext, None)
+
+        output_path = Path(
+            str(file_path)[:-4] + "_decrypted"
+        )
+
+        if output_path.exists():
+            print("Output file already exists!")
+            return
+
+        output_path.write_bytes(original_data)
+
+        print("\nFile decrypted successfully!")
+        print("Restored file:", output_path)
+
+    except Exception:
+        print("\nDecryption failed!")
+        print("Incorrect password or modified encrypted file.")
+
+
+# Main menu
+def main():
+
+    while True:
+
+        print("\n================================")
+        print("   FILE ENCRYPTION SYSTEM")
+        print("================================")
+        print("1. Encrypt File")
+        print("2. Decrypt File")
+        print("3. Exit")
+
+        choice = input("Enter your choice: ")
+
+        if choice == "1":
+            encrypt_file()
+
+        elif choice == "2":
+            decrypt_file()
+
+        elif choice == "3":
+            print("Thank you for using File Security System!")
+            break
+
+        else:
+            print("Invalid choice! Try again.")
+
+
+# Start the project
+if __name__ == "__main__":
+    main()
